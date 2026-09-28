@@ -1,0 +1,15 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function reviewer() { return signedIn() && request.auth.token.get('riderReviewer', false) == true; }
+    match /riders/{uid} {
+      allow get: if signedIn() && (request.auth.uid == uid || reviewer());
+      allow list: if reviewer();
+      // Callable functions validate identity, uniqueness, transitions and document ownership.
+      allow write: if false;
+    }
+    match /riderUnique/{key} { allow read, write: if false; }
+    match /{document=**} { allow read, write: if false; }
+  }
+}

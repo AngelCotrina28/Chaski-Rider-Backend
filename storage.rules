@@ -1,0 +1,22 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function owner(uid) { return request.auth != null && request.auth.uid == uid; }
+    function reviewer() { return request.auth != null && request.auth.token.get('riderReviewer', false) == true; }
+    function editable(uid) {
+      let profile = firestore.get(/databases/(default)/documents/riders/$(uid));
+      return profile.data.status in ['INCOMPLETE', 'NEEDS_CORRECTION'] && profile.data.isEnabled == true;
+    }
+    match /riders/{uid}/documents/{type}/{file} {
+      allow read: if owner(uid) || reviewer();
+      // Immutable uploads: replacements use new UUIDs; nobody can swap an approved document.
+      allow create: if owner(uid) && editable(uid)
+        && type in ['dniFront', 'dniBack', 'bankStatement', 'driverLicense', 'soat']
+        && file.matches('[a-f0-9-]{36}')
+        && request.resource.size > 0 && request.resource.size <= 10 * 1024 * 1024
+        && request.resource.contentType in ['application/pdf', 'image/jpeg', 'image/png'];
+      allow update, delete: if false;
+    }
+    match /{path=**} { allow read, write: if false; }
+  }
+}
