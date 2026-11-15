@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chaski · Soporte</title><link rel="stylesheet" href="style.css"><script type="module" src="app.js"></script></head>
+<body><header><strong>CHASKI · Soporte al repartidor</strong><span id="account"></span><button id="logout" hidden>Salir</button></header>
+<main><section id="login"><h1>Atención a repartidores</h1><p>Acceso exclusivo para la cuenta de soporte habilitada.</p><button id="google">Entrar con Google</button></section>
+<p id="error" role="alert"></p><section id="workspace" hidden>
+<h1>Casos de soporte</h1><p>Responder o cerrar un caso no cancela ni completa el pedido.</p>
+<div class="tools"><label>Filtrar casos <select id="filter"><option value="OPEN">Abiertos</option><option value="URGENT">Urgentes abiertos</option><option value="ALL">Todos</option><option value="CLOSED">Cerrados</option></select></label><button id="refresh">Actualizar</button></div>
+<p id="limit"></p><div class="workspace"><aside id="tickets" aria-label="Casos recientes"></aside><section id="conversation" aria-label="Conversación del caso">
+<h2 id="title">Selecciona un caso</h2><p id="context"></p><p id="location"></p><div id="messages" aria-live="polite"></div>
+<form id="composer" hidden><label for="body">Respuesta de soporte</label><textarea id="body" maxlength="2000" rows="4" required></textarea><button id="send">Enviar respuesta</button></form>
+<p id="status"></p><button id="close" hidden>Cerrar caso</button>
+</section></div></section></main></body></html>

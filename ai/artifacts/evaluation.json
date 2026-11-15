@@ -1,0 +1,95 @@
+{
+  "demand": {
+    "name": "demand",
+    "version": "synthetic-v1",
+    "data_source": "SYNTHETIC",
+    "production_ready": false,
+    "algorithm": "HistGradientBoostingRegressor",
+    "sklearn_version": "1.9.1",
+    "features": [
+      "zone",
+      "hour_sin",
+      "hour_cos",
+      "weekday_sin",
+      "weekday_cos"
+    ],
+    "training_rows_for_evaluation": 13440,
+    "holdout_rows": 2688,
+    "holdout_start": "2026-10-28T00:00:00-05:00",
+    "evaluated_through": "2026-11-10T23:00:00-05:00",
+    "artifact_fitted_rows": 16128,
+    "artifact_fitted_through": "2026-11-10T23:00:00-05:00",
+    "mae": 1.2008,
+    "mae_units": "pedidos por hora",
+    "baseline_mae": 1.234,
+    "baseline": "Media histórica por zona/día/hora, solo entrenamiento",
+    "beats_baseline": true,
+    "model_sha256": "9b89f9b404724e25ccd609dadebf01231c44b172457bac673925c62e80250588",
+    "data_sha256": "800b9803e1403842490542aa2da6924c63d6c9f882dd4fdeb12da7d3eeb08c31",
+    "limitations": "Datos y patrones fabricados. Métricas sintéticas no prueban precisión real en Lima. Evaluación antes de reajustar el artefacto con todos los datos.",
+    "max_forecast_days": 14
+  },
+  "duration": {
+    "name": "duration",
+    "version": "synthetic-v1",
+    "data_source": "SYNTHETIC",
+    "production_ready": false,
+    "algorithm": "HistGradientBoostingRegressor",
+    "sklearn_version": "1.9.1",
+    "features": [
+      "route_km",
+      "routing_minutes",
+      "hour_sin",
+      "hour_cos",
+      "weekday",
+      "rain_mm_h",
+      "bicycle"
+    ],
+    "training_rows_for_evaluation": 4550,
+    "holdout_rows": 910,
+    "holdout_start": "2026-10-28T00:00:00-05:00",
+    "evaluated_through": "2026-11-10T23:51:00-05:00",
+    "artifact_fitted_rows": 5460,
+    "artifact_fitted_through": "2026-11-10T23:51:00-05:00",
+    "mae": 2.045,
+    "mae_units": "minutos",
+    "baseline_mae": 4.082,
+    "baseline": "Minutos del motor de rutas + 6 minutos fijos de atención",
+    "beats_baseline": true,
+    "model_sha256": "c695d1aa1cafbf112c6d837574286fa90c6998956b4307f7a9bdd57eb6541e3d",
+    "data_sha256": "e297592d4bc2c9044746e385e42caf4c3275100eef1fa48af5964e98bd3fb39f",
+    "limitations": "Datos y patrones fabricados. Métricas sintéticas no prueban precisión real en Lima. Evaluación antes de reajustar el artefacto con todos los datos.",
+    "duration_validation": {
+      "bias_minutes": 0.072,
+      "p90_absolute_error_minutes": 4.22,
+      "by_vehicle": {
+        "BICYCLE": {
+          "trips": 199,
+          "mae_minutes": 2.203
+        },
+        "MOTORCYCLE": {
+          "trips": 711,
+          "mae_minutes": 2.001
+        }
+      }
+    },
+    "ranges": {
+      "route_km": [
+        0.302,
+        14.995
+      ],
+      "routing_minutes": [
+        2.85,
+        84.42
+      ],
+      "rain_mm_h": [
+        0.0,
+        3.0
+      ],
+      "hour": [
+        8.0,
+        23.0
+      ]
+    }
+  }
+}

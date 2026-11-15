@@ -5,13 +5,15 @@ const { getFirestore, FieldValue } = require("firebase-admin/firestore");
 const { getStorage } = require("firebase-admin/storage");
 const { createHash } = require("node:crypto");
 const v = require("./validation");
+const review = require("./registration-review");
 initializeApp();
 const db = getFirestore();
 const reservation = (kind, value) => db.collection("riderUnique").doc(kind + "_" + createHash("sha256").update(value).digest("hex"));
 const validated = (fn) => { try { return fn(); } catch (e) { throw new HttpsError("invalid-argument", e.message); } };
-const editable = (rider) => {
-  if (rider && (!["INCOMPLETE", "NEEDS_CORRECTION"].includes(rider.status) || rider.isEnabled === false))
-    throw new HttpsError("failed-precondition", "Este registro no admite cambios en su estado actual");
+// Estados en los que se permite editar el perfil; submit solo desde INCOMPLETE/NEEDS_CORRECTION.
+const checkedReview = (fn) => {
+  try { return fn(); }
+  catch (e) { throw new HttpsError(e.code || "invalid-argument", e.message); }
 };
 
 async function checkDocument(uid, type, path) {
@@ -34,21 +36,69 @@ async function checkDocument(uid, type, path) {
   }
 }
 
+
+async function checkProfilePhoto(uid, path) {
+  if (typeof path !== "string" || !new RegExp("^riders/" + uid + "/profilePhoto/[a-f0-9-]{36}$").test(path))
+    throw new HttpsError("invalid-argument", "Referencia de foto no válida");
+  try {
+    const file = getStorage().bucket().file(path);
+    const [metadata] = await file.getMetadata();
+    if (metadata.contentType !== "image/jpeg" || Number(metadata.size) <= 0 || Number(metadata.size) > 5 * 1024 * 1024)
+      throw new HttpsError("invalid-argument", "Foto no válida");
+    const [header] = await file.download({ start: 0, end: 2 });
+    if (header[0] !== 255 || header[1] !== 216 || header[2] !== 255)
+      throw new HttpsError("invalid-argument", "Foto no válida");
+  } catch (error) {
+    if (error instanceof HttpsError) throw error;
+    throw new HttpsError("failed-precondition", "No se pudo guardar la foto. Inténtalo nuevamente.");
+  }
+}
+
 exports.riderRegistration = onCall({ region: "us-central1", maxInstances: 10, invoker: "public" }, async (request) => {
   if (!request.auth) throw new HttpsError("unauthenticated", "Inicia sesión para continuar");
   const uid = request.auth.uid;
   const input = request.data || {};
   const ref = db.collection("riders").doc(uid);
-  if (!["personal", "vehicle", "bank", "document", "submit"].includes(input.action))
+  if (!["personal", "vehicle", "bank", "document", "submit", "availability", "profilePhoto"].includes(input.action))
     throw new HttpsError("invalid-argument", "Acción no válida");
   if (input.action === "document") await checkDocument(uid, input.docType, input.path);
+  if (input.action === "profilePhoto") await checkProfilePhoto(uid, input.path);
 
   await db.runTransaction(async (tx) => {
     const snapshot = await tx.get(ref);
     const rider = snapshot.exists ? snapshot.data() : null;
     // Repeated submits are idempotent.
-    if (input.action === "submit" && rider?.status === "PENDING_REVIEW") return;
-    editable(rider);
+    if (input.action === "submit" && rider?.status === "PENDING_REVIEW" && rider.isEnabled !== false) return;
+    if (input.action === "profilePhoto") {
+      if (!rider || rider.status !== "APPROVED" || rider.isEnabled === false)
+        throw new HttpsError("failed-precondition", "Solo una cuenta aprobada puede añadir su foto");
+      if (rider.profilePhotoPath) {
+        if (rider.profilePhotoPath === input.path) return;
+        throw new HttpsError("failed-precondition", "La foto de perfil ya fue registrada");
+      }
+      tx.update(ref, { profilePhotoPath: input.path, profilePhotoCreatedAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
+      return;
+    }
+    // HU04: la disponibilidad solo cambia para repartidores aprobados y habilitados.
+    if (input.action === "availability") {
+      if (!rider || rider.status !== "APPROVED" || rider.isEnabled === false)
+        throw new HttpsError("failed-precondition", "Solo los repartidores habilitados pueden cambiar su disponibilidad");
+      if (input.isAvailable === true && !rider.profilePhotoPath)
+        throw new HttpsError("failed-precondition", "Añade tu foto de perfil para conectarte.");
+      const available = input.isAvailable === true;
+      const now = Date.now();
+      const started = rider.connectionStartedAt || null;
+      let connectionStartedAt = started;
+      if (available && !started) connectionStartedAt = now;
+      if (!available && started) {
+        tx.set(ref.collection("connectionSessions").doc(String(started)), { startedAt: started, endedAt: now });
+        connectionStartedAt = null;
+      }
+      tx.set(ref, { ...rider, isAvailable: available, connectionStartedAt,
+        connectionTrackingSince: rider.connectionTrackingSince || now, updatedAt: FieldValue.serverTimestamp() });
+      return;
+    }
+    checkedReview(() => review.assertEditable(rider));
     const base = rider || {
       id: uid, email: request.auth.token.email || "", status: "INCOMPLETE", currentStep: 1,
       vehicleType: "NONE", isEnabled: true, isAvailable: false, rejectionReason: ""
@@ -87,6 +137,11 @@ exports.riderRegistration = onCall({ region: "us-central1", maxInstances: 10, in
         patch.bankInfo = validated(() => v.bank(input.bankInfo));
       } else if (input.action === "document") {
         patch[v.DOC_FIELDS[input.docType]] = input.path;
+        // Repeating the same path must not erase an observation without replacing the file.
+        if (base[v.DOC_FIELDS[input.docType]] !== input.path) {
+          patch.documentReviews = { ...(base.documentReviews || {}),
+            [input.docType]: { status: "PENDING", reason: "" } };
+        }
       } else if (input.action === "submit") {
         validated(() => v.personal(base));
         validated(() => v.bank(base.bankInfo));
@@ -97,8 +152,8 @@ exports.riderRegistration = onCall({ region: "us-central1", maxInstances: 10, in
         if (dniLock.data()?.uid !== uid || phoneLock.data()?.uid !== uid)
           throw new HttpsError("failed-precondition", "Vuelve al paso 1 para validar tu DNI y celular");
         await Promise.all(required.map(type => checkDocument(uid, type, base[v.DOC_FIELDS[type]])));
-        Object.assign(patch, { status: "PENDING_REVIEW", currentStep: 3, isAvailable: false,
-          rejectionReason: "", submittedAt: FieldValue.serverTimestamp() });
+        Object.assign(patch, checkedReview(() => review.submissionPatch(base)),
+          { submittedAt: FieldValue.serverTimestamp() });
       }
     }
     tx.set(ref, { ...base, ...patch });
@@ -110,18 +165,25 @@ exports.riderRegistration = onCall({ region: "us-central1", maxInstances: 10, in
 // Assign the claim using Admin SDK in a trusted environment; never from the Android app.
 exports.reviewRider = onCall({ region: "us-central1", maxInstances: 5, invoker: "public" }, async (request) => {
   if (request.auth?.token.riderReviewer !== true) throw new HttpsError("permission-denied", "Acceso restringido");
-  const { uid, status, reason } = request.data || {};
-  if (typeof uid !== "string" || !uid || uid.includes("/") || !["APPROVED", "NEEDS_CORRECTION"].includes(status))
+  const input = request.data || {};
+  const { uid } = input;
+  if (typeof uid !== "string" || !uid || uid.includes("/") || uid.length > 128)
     throw new HttpsError("invalid-argument", "Revisión no válida");
-  const rejectionReason = status === "NEEDS_CORRECTION" ? validated(() => vText(reason)) : "";
   await db.runTransaction(async tx => {
     const ref = db.collection("riders").doc(uid), snap = await tx.get(ref);
-    if (snap.data()?.status !== "PENDING_REVIEW") throw new HttpsError("failed-precondition", "El registro no está pendiente");
-    tx.update(ref, { status, rejectionReason, reviewedAt: FieldValue.serverTimestamp(), reviewedBy: request.auth.uid });
+    const patch = checkedReview(() => review.reviewPatch(snap.data(), input));
+    const audit = { ...patch, submissionVersion: input.submissionVersion,
+      reviewedAt: FieldValue.serverTimestamp(), reviewedBy: request.auth.uid };
+    tx.update(ref, { ...audit, updatedAt: FieldValue.serverTimestamp() });
+    tx.create(ref.collection("registrationReviews").doc(String(input.submissionVersion)), audit);
   });
   return { ok: true };
 });
-function vText(value) {
-  if (typeof value !== "string" || !value.trim() || value.length > 1000) throw Error("Indica el motivo de corrección");
-  return value.trim();
-}
+
+exports.riderOfferDemo = require('./offers/demo-handler').riderOfferDemo;
+exports.merchantChat = require('./merchant-chat').merchantChat;
+exports.supportDesk = require('./support-desk').supportDesk;
+exports.deliveryPin = require('./delivery-pin').deliveryPin;
+exports.customerAbsence = require('./customer-absence').customerAbsence;
+exports.riderAssistant = require('./support-assistant').riderAssistant;
+exports.foodBridge = require('./food-bridge').foodBridge;

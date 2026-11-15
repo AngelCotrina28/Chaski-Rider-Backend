@@ -1,0 +1,18 @@
+{
+  "delivery_route_meters": 4200,
+  "approach_route_meters": 1300,
+  "route_source": "SIMULATED",
+  "customer_tip_cents": 250,
+  "duration": {
+    "route_km": 5.5,
+    "routing_minutes": 18,
+    "hour": 19,
+    "weekday": 2,
+    "rain_mm_h": 1,
+    "vehicle": "MOTORCYCLE"
+  },
+  "pending_orders": 18,
+  "available_riders": 6,
+  "rider_rating": 4.8,
+  "rating_count": 35
+}

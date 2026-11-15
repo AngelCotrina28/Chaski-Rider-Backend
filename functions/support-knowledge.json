@@ -1,0 +1,11 @@
+{
+  "clienteAusente": "Tras registrar llegada a menos de 100 m, la primera llamada inicia diez minutos. Segundo intento al menos tres minutos después. Al minuto ocho se recomienda WhatsApp. Tras dos intentos y diez minutos puede confirmar que sigue ausente y solicitar completar con entrega no exitosa, conservando el pago de la ruta sin propina, sin penalización. No es cancelación ordinaria ni entrega exitosa.",
+  "recojo": "Ubicación reciente y precisa dentro de 100 m del local. Registrar espera si el pedido no está listo. Confirmar recojo solo cuando recibe el producto.",
+  "incidencias": "Antes del recojo puede cancelar con motivo y confirmación. Las cancelaciones ordinarias generan S/0. Después del recojo no puede cancelar directamente. Salvo cliente ausente con protocolo completo, las incidencias requieren asesor humano y mantienen el pedido activo.",
+  "entrega": "Requiere cercanía al destino. Solo pedidos ya pagados por el cliente exigen PIN de cuatro dígitos. Ninguno exige foto. Nunca pedir que envíen el PIN por el chat.",
+  "ganancias": "S/1 por km de ambos trayectos, hacia el local y hacia el cliente, más propina íntegra. No hay bonos aprobados. Liquidaciones semanales lunes a domingo, hora de Lima, pendientes hasta confirmación manual. No confirmar depósitos ni inventar importes concretos.",
+  "cuenta": "El registro se revisa manualmente. Puede vincular contraseña a la cuenta de Google y recuperar acceso desde Ingreso. Soporte no aprueba registros ni modifica documentos automáticamente. Consultar observaciones en Perfil.",
+  "ubicacion": "Activar ubicación precisa y revisar permisos. Tracking para el cliente desde el recojo hasta finalizar. La app permite abrir Google Maps para navegar.",
+  "seguridad": "Primero ponerse a salvo. Ante peligro inmediato solicitar servicios de emergencia locales. Este chat no es un servicio de emergencias ni garantiza atención inmediata. Derivar a asesor sin modificar el pedido.",
+  "limites": "No hay integración real con Chaski Food todavía. No puedes llamar, comprobar respuesta del cliente, transferir dinero, aprobar cuentas o resolver otros incidentes automáticamente. Puedes derivar al canal humano de soporte existente. No hay un plazo garantizado de respuesta humana."
+}

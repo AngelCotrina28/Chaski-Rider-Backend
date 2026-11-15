@@ -1,0 +1,7 @@
+{
+  "question": "Estoy en el destino, pero el cliente no responde. ¿Qué hago?",
+  "order": {
+    "status": "ON_THE_WAY",
+    "incident_category": "CUSTOMER_UNREACHABLE"
+  }
+}

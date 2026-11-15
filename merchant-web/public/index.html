@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="#ff5722">
+  <title>Chaski · Establecimientos</title>
+  <link rel="stylesheet" href="style.css"><script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="top"><a class="brand" href="./"><span class="mark">C</span><span>CHASKI <small>Establecimientos</small></span></a><div class="account"><span id="identity"></span><button id="logout" class="quiet" hidden>Salir</button></div></header>
+  <main>
+    <section id="login" class="login-panel">
+      <span class="eyebrow">ATENCIÓN AL REPARTIDOR</span><h1>Coordina el recojo<br>desde tu establecimiento.</h1>
+      <p>Lee los mensajes del repartidor y responde mientras el pedido está en preparación o esperando recojo.</p>
+      <button id="google" class="primary">Entrar con Google</button>
+      <p class="hint">Acceso exclusivo para la cuenta operadora habilitada.</p>
+    </section>
+    <section id="denied" class="login-panel" hidden><span class="eyebrow">ACCESO RESTRINGIDO</span><h1>Esta cuenta no está habilitada.</h1><p>Utiliza la cuenta de Google autorizada para atender los establecimientos.</p><button id="switch" class="primary">Usar otra cuenta</button></section>
+    <section id="workspace" hidden>
+      <div class="page-heading"><div><span class="eyebrow">ENTORNO DE PRUEBAS</span><h1>Pedidos y conversaciones</h1><p>La conversación con el negocio termina al confirmar el recojo.</p></div><button id="refresh" class="secondary">Actualizar pedidos</button></div>
+      <div class="workspace">
+        <aside class="orders-panel"><div class="panel-heading"><h2>Pedidos recientes</h2><span id="count" class="count">0</span></div><label class="search-label" for="search">Buscar establecimiento</label><input id="search" type="search" placeholder="Nombre del negocio" autocomplete="off"><p id="list-note" class="hint"></p><div id="orders" class="orders" aria-label="Pedidos"></div></aside>
+        <section class="conversation-panel" aria-label="Conversación">
+          <div id="empty" class="empty"><span class="empty-symbol" aria-hidden="true">↔</span><h2>Selecciona un pedido</h2><p>Aquí aparecerá la conversación con su repartidor.</p></div>
+          <div id="conversation" hidden>
+            <div class="conversation-heading"><div><h2 id="merchant"></h2><span id="order-reference" class="hint"></span></div><span id="stage" class="badge"></span></div>
+            <div id="messages" class="messages" role="log" aria-label="Mensajes del pedido" aria-live="polite"></div>
+            <p id="history-note" class="history-note" hidden>Se muestran los últimos 100 mensajes.</p>
+            <p id="readonly" class="readonly" hidden>El recojo terminó. Puedes consultar la conversación, pero ya no enviar mensajes.</p>
+            <form id="composer"><label for="text">Mensaje al repartidor</label><textarea id="text" rows="3" maxlength="2000" placeholder="Por ejemplo: el pedido está listo para recoger."></textarea><div class="composer-bottom"><span id="characters" class="hint">0 / 2000</span><button id="send" type="submit" class="primary">Enviar mensaje</button></div></form>
+          </div>
+        </section>
+      </div>
+    </section>
+    <div id="status" class="status" role="status" hidden></div>
+  </main>
+  <footer>Chaski Rider · Chat del establecimiento</footer>
+</body>
+</html>

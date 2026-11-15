@@ -1,0 +1,7 @@
+{
+  "question": "Ya recogí el pedido y el cliente no responde, ¿puedo cancelarlo?",
+  "order": {
+    "status": "ON_THE_WAY",
+    "incident_category": "CUSTOMER_UNREACHABLE"
+  }
+}

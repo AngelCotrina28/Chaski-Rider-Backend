@@ -1,0 +1,58 @@
+[
+  {
+    "id": "cancellation",
+    "title": "Cancelación e incidencias",
+    "keywords": ["cancelar", "cancelación", "cancelacion", "canceles", "anular", "local cerrado", "no tiene el pedido"],
+    "answer": "Antes del recojo puedes solicitar cancelación desde el pedido, indicando el motivo y confirmando sus consecuencias. Después del recojo el pedido debe permanecer activo: registra la incidencia y solicita soporte. No confirmes una entrega que no realizaste.",
+    "source": "Reglas acordadas HU12/HU13 y OrdersViewModel/LocalDemoOfferRepository"
+  },
+  {
+    "id": "customer_unreachable",
+    "title": "El cliente no responde",
+    "keywords": ["cliente no responde", "no contesta", "no responde", "no encuentro al cliente", "dirección", "direccion", "destino"],
+    "answer": "Revisa la dirección y el punto del pedido. Si el cliente no responde o hay un problema de dirección, registra la incidencia y abre un ticket. Si ya recogiste el producto, mantén el pedido activo hasta resolverlo con soporte.",
+    "source": "SupportTopic.CUSTOMER_UNREACHABLE y ADDRESS_PROBLEM"
+  },
+  {
+    "id": "pickup",
+    "title": "Recojo y cercanía al local",
+    "keywords": ["recojo", "recoger", "local", "restaurante", "listo", "espera", "100 metros", "geocerca"],
+    "answer": "Para registrar llegada y confirmar recojo necesitas una ubicación reciente dentro de la zona de 100 metros del local. Confirma el recojo únicamente cuando recibas el producto. Si no está listo, registra la espera desde el pedido.",
+    "source": "OrderLocationRules y SupportTopic.ORDER_NOT_READY"
+  },
+  {
+    "id": "payments",
+    "title": "Pago, propina y liquidaciones",
+    "keywords": ["pago", "pagado", "ganancia", "dinero", "tarifa", "kilómetro", "kilometro", "soles", "propina", "liquidación", "liquidacion", "deposito", "depósito"],
+    "answer": "La tarifa definida es S/1 por kilómetro considerando el trayecto hacia el local y del local al cliente. La propina del cliente se suma íntegramente. Las cancelaciones generan S/0. No hay bonos aprobados todavía. Este asistente no confirma depósitos, liquidaciones ni importes de pedidos concretos. Consulta Mis ganancias o solicita soporte.",
+    "source": "Decisión del cliente del 28/10/2026 y HU14_GANANCIAS_LIQUIDACIONES.md"
+  },
+  {
+    "id": "safety",
+    "title": "Seguridad y emergencia",
+    "keywords": ["accidente", "peligro", "emergencia", "asalto", "robo", "herido", "riesgo"],
+    "answer": "Primero ponte a salvo. Si hay peligro inmediato, contacta a los servicios de emergencia de tu localidad. Cuando puedas, informa a soporte desde Seguridad y emergencia. Puedes revisar y adjuntar tu ubicación al caso. Este canal no sustituye una llamada de emergencia ni garantiza atención inmediata; el pedido sigue activo.",
+    "source": "SupportTopic.EMERGENCY y flujo de consentimiento de HU13"
+  },
+  {
+    "id": "location",
+    "title": "Ubicación y seguimiento",
+    "keywords": ["ubicación", "ubicacion", "gps", "mapa", "seguimiento", "minimizada", "permiso"],
+    "answer": "Comprueba la ubicación del dispositivo y el permiso de Chaski Rider. Los pasos de llegada, recojo y entrega requieren cercanía al punto correspondiente. El seguimiento del reparto se publica después del recojo y se detiene al finalizar. Si persiste el problema, abre Ayuda y soporte.",
+    "source": "DeviceLocationRepository, OrderTrackingService y SupportTopic.LOCATION"
+  },
+  {
+    "id": "support",
+    "title": "Ayuda y soporte tradicional",
+    "keywords": ["soporte", "ticket", "ayuda", "incidencia", "vehículo", "vehiculo", "bicicleta", "moto"],
+    "answer": "Abre Ayuda y soporte, selecciona el tema y describe lo ocurrido. Si corresponde al pedido activo, se adjunta su contexto. Puedes consultar las respuestas y el estado en Mis tickets. Crear o cerrar un ticket no cancela ni completa el pedido.",
+    "source": "SupportScreen y SupportViewModel"
+  },
+  {
+    "id": "unknown",
+    "title": "Consulta fuera de la información disponible",
+    "keywords": [],
+    "answer": "Solo puedo orientar sobre las reglas documentadas de Chaski Rider. No tengo información suficiente para resolver esta consulta. Puedes acudir a Ayuda y soporte; no he cambiado ningún pedido, pago ni estado de cuenta.",
+    "source": "Límite de dominio de HU18"
+  }
+]

@@ -16,10 +16,10 @@ test("motorcycles require additional documents", () => {
   assert.equal(v.requiredDocuments("MOTORCYCLE").length, 5);
   assert.throws(() => v.requiredDocuments("CAR"));
 });
-test("bank requires account or a valid CCI", () => {
+test("bank requires a supported bank and a valid CCI", () => {
   assert.throws(() => v.bank({ bankName: "Bank", holderName: "Ana", accountNumber: "", cci: "" }));
   assert.throws(() => v.bank({ bankName: "Bank", holderName: "Ana", accountNumber: "", cci: "123" }));
-  assert.equal(v.bank({ bankName: "Bank", holderName: "Ana", accountNumber: "", cci: "00123456789012345678" }).cci.length, 20);
+  assert.equal(v.bank({ bankName: "BCP", holderName: "Ana", accountNumber: "", cci: "00123456789012345678" }).cci.length, 20);
 });
 test("rejects empty, oversized and unsupported uploads", () => {
   v.validateMetadata({ contentType: "application/pdf", size: v.MAX_BYTES });

@@ -1,0 +1,9 @@
+{
+  "version": "client-approved-2026-10-28-v1",
+  "currency": "PEN",
+  "cents_per_km": 100,
+  "include_approach": true,
+  "base_fee_cents": 0,
+  "bonuses": [],
+  "notes": "S/1 por km para ambos trayectos: repartidor-local y local-cliente. Sin tarifa por tiempo, mínimo ni bonos aprobados. Propina íntegra. Redondeo al céntimo más cercano, mitad hacia arriba."
+}

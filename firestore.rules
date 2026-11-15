@@ -3,13 +3,240 @@ service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
     function reviewer() { return signedIn() && request.auth.token.get('riderReviewer', false) == true; }
+    
     match /riders/{uid} {
       allow get: if signedIn() && (request.auth.uid == uid || reviewer());
       allow list: if reviewer();
       // Callable functions validate identity, uniqueness, transitions and document ownership.
       allow write: if false;
     }
+    
     match /riderUnique/{key} { allow read, write: if false; }
+    
+    match /riders/{uid}/deliveryRecords/{orderId} {
+      function owner() { return request.auth != null && request.auth.uid == uid; }
+      function point(p) {
+        return p is map && p.keys().hasAll(['latitude', 'longitude'])
+          && p.keys().hasOnly(['latitude', 'longitude'])
+          && p.latitude is number && p.longitude is number
+          && p.latitude >= -90 && p.latitude <= 90 && p.longitude >= -180 && p.longitude <= 180;
+      }
+      function time(t) { return t == null || (t is int && t > 0); }
+      function quote(q) {
+        return q == null || (q is map
+          && q.keys().hasAll(['approachMeters', 'deliveryMeters', 'chaskiCents', 'tipCents', 'totalCents', 'pricingVersion', 'distanceSource'])
+          && q.keys().hasOnly(['approachMeters', 'deliveryMeters', 'chaskiCents', 'tipCents', 'totalCents', 'pricingVersion', 'distanceSource'])
+          && q.approachMeters is int && q.approachMeters >= 0 && q.approachMeters <= 1000000
+          && q.deliveryMeters is int && q.deliveryMeters >= 0 && q.deliveryMeters <= 1000000
+          && q.chaskiCents is int && q.chaskiCents >= 0 && q.chaskiCents <= 100000000
+          && q.tipCents is int && q.tipCents >= 0 && q.tipCents <= 100000000
+          && q.totalCents is int && q.totalCents == q.chaskiCents + q.tipCents
+          && q.pricingVersion in ['PEN_1_KM_V1', 'LEGACY_QUOTE'] && q.distanceSource == 'SIMULATED_GEODESIC'
+          && (q.pricingVersion != 'PEN_1_KM_V1' || q.chaskiCents == int((q.approachMeters + q.deliveryMeters + 5) / 10)));
+      }
+      function valid() {
+        let d = request.resource.data;
+        return d.keys().hasAll(['orderId', 'riderId', 'status', 'revision', 'merchantName', 'pickup',
+            'destination', 'acceptedAt', 'arrivedAt', 'pickedUpAt', 'deliveredAt', 'cancelledAt', 'updatedAt'])
+          && d.keys().hasOnly(['orderId', 'riderId', 'status', 'revision', 'merchantName', 'pickup',
+            'destination', 'acceptedAt', 'arrivedAt', 'pickedUpAt', 'deliveredAt', 'cancelledAt', 'updatedAt', 'evidencePhotoUrl', 'deliveryNote', 'paidByCustomer', 'earningsQuote'])
+          && d.orderId == orderId && d.riderId == uid && orderId.size() > 0 && orderId.size() <= 128
+          && d.revision is int && d.revision > 0
+          && d.merchantName is string && d.merchantName.size() <= 300
+          && point(d.pickup) && point(d.destination)
+          && time(d.acceptedAt) && time(d.arrivedAt) && time(d.pickedUpAt) && time(d.deliveredAt) && time(d.cancelledAt)
+          && (d.status == 'ACCEPTED' && d.arrivedAt == null && d.pickedUpAt == null && d.deliveredAt == null && d.cancelledAt == null
+            || d.status == 'AT_MERCHANT' && d.arrivedAt != null && d.pickedUpAt == null && d.deliveredAt == null && d.cancelledAt == null
+            || d.status == 'ON_THE_WAY' && d.arrivedAt != null && d.pickedUpAt != null && d.deliveredAt == null && d.cancelledAt == null
+            || d.status == 'DELIVERED' && d.arrivedAt != null && d.pickedUpAt != null && d.deliveredAt != null && d.cancelledAt == null
+            || d.status == 'CANCELLED' && d.pickedUpAt == null && d.deliveredAt == null && d.cancelledAt != null)
+          && quote(d.get('earningsQuote', null))
+          && d.get('paidByCustomer', false) is bool
+          && (d.status != 'DELIVERED' || d.get('paidByCustomer', false) == false
+            || get(/databases/$(database)/documents/deliveryPins/$(uid + '_' + orderId)).data.verified == true)
+          && d.updatedAt == request.time;
+      }
+      function progression() {
+        let old = resource.data;
+        let d = request.resource.data;
+        return d.get('paidByCustomer', false) == old.get('paidByCustomer', false) && d.revision > old.revision
+          && d.get('earningsQuote', null) == old.get('earningsQuote', null)
+          && d.pickup == old.pickup && d.destination == old.destination && d.merchantName == old.merchantName
+          && d.acceptedAt == old.acceptedAt
+          && (old.arrivedAt == null || d.arrivedAt == old.arrivedAt)
+          && (old.pickedUpAt == null || d.pickedUpAt == old.pickedUpAt)
+          && (old.deliveredAt == null || d.deliveredAt == old.deliveredAt)
+          && (old.cancelledAt == null || d.cancelledAt == old.cancelledAt)
+          && (old.status == 'ACCEPTED'
+            || old.status == 'AT_MERCHANT' && d.status != 'ACCEPTED'
+            || old.status == 'ON_THE_WAY' && d.status in ['ON_THE_WAY', 'DELIVERED']
+            || old.status in ['DELIVERED', 'CANCELLED'] && d.status == old.status);
+      }
+      allow read: if owner();
+      allow create: if owner() && valid();
+      allow update: if owner() && valid() && progression();
+      allow delete: if false;
+    }
+
+    match /riders/{uid}/connectionSessions/{sessionId} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    match /riders/{uid}/settlements/{periodId} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    match /riders/{uid}/deliveryRecords/{orderId}/customerContact/{document} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    match /riders/{uid}/deliveryRecords/{orderId}/tracking/{positionId} {
+      function owner() { return request.auth != null && request.auth.uid == uid; }
+      function active() {
+        return get(/databases/$(database)/documents/riders/$(uid)/deliveryRecords/$(orderId)).data.status == 'ON_THE_WAY';
+      }
+      function valid() {
+        let d = request.resource.data;
+        return positionId == 'current'
+          && d.keys().hasAll(['orderId', 'riderId', 'latitude', 'longitude', 'accuracyMeters', 'recordedAt', 'updatedAt'])
+          && d.keys().hasOnly(['orderId', 'riderId', 'latitude', 'longitude', 'accuracyMeters', 'recordedAt', 'updatedAt'])
+          && d.orderId == orderId && d.riderId == uid
+          && d.latitude is number && d.longitude is number
+          && d.latitude >= -90 && d.latitude <= 90 && d.longitude >= -180 && d.longitude <= 180
+          && d.accuracyMeters is number && d.accuracyMeters >= 0 && d.accuracyMeters <= 100
+          && d.recordedAt is int && d.recordedAt >= request.time.toMillis() - 45000
+          && d.recordedAt <= request.time.toMillis() + 5000 && d.updatedAt == request.time;
+      }
+      allow read: if owner();
+      allow create: if owner() && active() && valid();
+      allow update: if owner() && active() && valid() && request.resource.data.recordedAt > resource.data.recordedAt;
+      allow delete: if owner() && getAfter(/databases/$(database)/documents/riders/$(uid)/deliveryRecords/$(orderId)).data.status in ['DELIVERED', 'CANCELLED'];
+    }
+
+    match /riders/{uid}/deliveryRecords/{orderId}/chats/{channel}/messages/{messageId} {
+      function owner() { return request.auth != null && request.auth.uid == uid; }
+      function validChannel() { return channel in ['MERCHANT', 'CUSTOMER']; }
+      function open() {
+        let status = get(/databases/$(database)/documents/riders/$(uid)/deliveryRecords/$(orderId)).data.status;
+        return channel == 'MERCHANT' && status in ['ACCEPTED', 'AT_MERCHANT']
+          || channel == 'CUSTOMER' && status in ['ACCEPTED', 'AT_MERCHANT', 'ON_THE_WAY'];
+      }
+      function valid() {
+        let d = request.resource.data;
+        return d.keys().hasAll(['orderId', 'channel', 'senderId', 'senderRole', 'text', 'createdAt'])
+          && d.keys().hasOnly(['orderId', 'channel', 'senderId', 'senderRole', 'text', 'createdAt'])
+          && d.orderId == orderId && d.channel == channel && d.senderId == uid && d.senderRole == 'RIDER'
+          && d.text is string && d.text.size() > 0 && d.text.size() <= 2000 && d.text.matches('(?s).*\\S.*')
+          && d.createdAt == request.time;
+      }
+      allow read: if owner() && validChannel();
+      allow create: if owner() && validChannel() && open() && valid();
+      allow update, delete: if false;
+    }
+
+    match /riders/{uid}/supportTickets/{ticketId} {
+      function owner() { return signedIn() && request.auth.uid == uid; }
+      function validBody(body, minimum) {
+        return body is string && body.size() >= minimum && body.size() <= 2000
+          && body.matches('(?s).*\\S.*');
+      }
+      function validTopic(data) {
+        return (data.category == 'ORDER' && data.topic in ['LOCAL_CLOSED', 'ORDER_NOT_READY', 'CUSTOMER_UNREACHABLE', 'ADDRESS_PROBLEM', 'ORDER_OTHER'])
+          || (data.category == 'ACCOUNT' && data.topic in ['REGISTRATION', 'ACCESS'])
+          || (data.category == 'PAYMENTS' && data.topic == 'PAYMENT')
+          || (data.category == 'SAFETY' && data.topic == 'EMERGENCY')
+          || (data.category == 'APP' && data.topic in ['LOCATION', 'APP_OTHER']);
+      }
+      function validOrder(order) {
+        return order == null || (order is map
+          && order.keys().hasAll(['orderId', 'merchantName', 'pickupAddress', 'deliveryAddress', 'pickedUp', 'problemId'])
+          && order.keys().hasOnly(['orderId', 'merchantName', 'pickupAddress', 'deliveryAddress', 'pickedUp', 'problemId', 'orderStatus', 'problemCategory'])
+          && order.orderId is string && order.orderId.size() > 0 && order.orderId.size() <= 100
+          && order.merchantName is string && order.merchantName.size() <= 200
+          && order.pickupAddress is string && order.pickupAddress.size() <= 300
+          && order.deliveryAddress is string && order.deliveryAddress.size() <= 300
+          && order.pickedUp is bool
+          && (order.problemId == null || (order.problemId is string && order.problemId.size() <= 100))
+          && (!('orderStatus' in order) || order.orderStatus in ['ACCEPTED', 'AT_MERCHANT', 'ON_THE_WAY', 'DELIVERED', 'CANCELLED'])
+          && (!('problemCategory' in order) || order.problemCategory == null || order.problemCategory in
+            ['LOCAL_CLOSED', 'ORDER_UNAVAILABLE', 'VEHICLE_PROBLEM', 'CUSTOMER_UNREACHABLE', 'ADDRESS_PROBLEM', 'OTHER']));
+      }
+      function validLocation(d) {
+        let p = d.get('location', null);
+        return p == null || (d.topic == 'EMERGENCY' && p is map
+          && p.keys().hasAll(['latitude', 'longitude', 'capturedAt'])
+          && p.keys().hasOnly(['latitude', 'longitude', 'capturedAt'])
+          && p.latitude is number && p.latitude >= -90 && p.latitude <= 90
+          && p.longitude is number && p.longitude >= -180 && p.longitude <= 180
+          && p.capturedAt is int && p.capturedAt > 0 && p.capturedAt <= request.time.toMillis() + 5000);
+      }
+      allow read: if owner();
+      allow create: if owner()
+        && request.resource.data.keys().hasAll(['topic', 'category', 'body', 'order', 'status', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['topic', 'category', 'body', 'order', 'status', 'createdAt', 'location', 'priority'])
+        && validTopic(request.resource.data)
+        && validBody(request.resource.data.body, 10)
+        && request.resource.data.status == 'OPEN'
+        && request.resource.data.createdAt == request.time
+        && validOrder(request.resource.data.order)
+        && (request.resource.data.category in ['ORDER', 'SAFETY'] || request.resource.data.order == null)
+        && validLocation(request.resource.data)
+        && request.resource.data.get('priority', 'NORMAL') == (request.resource.data.topic == 'EMERGENCY' ? 'URGENT' : 'NORMAL');
+      allow update, delete: if false;
+      
+      match /messages/{messageId} {
+        allow read: if owner();
+        allow create: if owner()
+          && get(/databases/$(database)/documents/riders/$(uid)/supportTickets/$(ticketId)).data.status == 'OPEN'
+          && request.resource.data.keys().hasAll(['sender', 'body', 'createdAt'])
+          && request.resource.data.keys().hasOnly(['sender', 'body', 'createdAt'])
+          && request.resource.data.sender == 'RIDER'
+          && validBody(request.resource.data.body, 1)
+          && request.resource.data.createdAt == request.time;
+        allow update, delete: if false;
+      }
+    }
+
+    match /riders/{uid}/deliveryRecords/{orderId}/incidents/{incidentId} {
+      function owner() { return request.auth != null && request.auth.uid == uid; }
+      function valid() {
+        let d = request.resource.data;
+        let order = getAfter(/databases/$(database)/documents/riders/$(uid)/deliveryRecords/$(orderId)).data;
+        return d.keys().hasAll(['orderId', 'riderId', 'category', 'description', 'occurredAt', 'orderStatus', 'cancelled', 'createdAt'])
+          && d.keys().hasOnly(['orderId', 'riderId', 'category', 'description', 'occurredAt', 'orderStatus', 'cancelled', 'createdAt'])
+          && d.orderId == orderId && d.riderId == uid
+          && d.category in ['LOCAL_CLOSED', 'ORDER_UNAVAILABLE', 'VEHICLE_PROBLEM', 'CUSTOMER_UNREACHABLE', 'ADDRESS_PROBLEM', 'OTHER']
+          && d.description is string && d.description.size() >= 10 && d.description.size() <= 500 && d.description.matches('(?s).*\\S.*')
+          && d.occurredAt is int && d.occurredAt > 0 && d.occurredAt <= request.time.toMillis() + 5000
+          && d.orderStatus in ['ACCEPTED', 'AT_MERCHANT', 'ON_THE_WAY']
+          && d.cancelled is bool && (!d.cancelled || (d.orderStatus in ['ACCEPTED', 'AT_MERCHANT'] && order.status == 'CANCELLED'))
+          && order.riderId == uid && d.createdAt == request.time;
+      }
+      allow read: if owner();
+      allow create: if owner() && valid();
+      allow update, delete: if false;
+    }
+
+    match /riders/{uid}/deliveryRecords/{orderId}/actions/{actionId} {
+      function owner() { return request.auth != null && request.auth.uid == uid; }
+      allow read: if owner();
+      allow create: if owner()
+        && request.resource.data.keys().hasAll(['actionId', 'orderId', 'riderId', 'revision', 'kind', 'status', 'waitStartedAt', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['actionId', 'orderId', 'riderId', 'revision', 'kind', 'status', 'waitStartedAt', 'createdAt'])
+        && request.resource.data.actionId == actionId && request.resource.data.orderId == orderId
+        && request.resource.data.riderId == uid && request.resource.data.revision is int && request.resource.data.revision > 0
+        && actionId == orderId + '_' + string(request.resource.data.revision)
+        && request.resource.data.kind in ['RESTORE_SNAPSHOT', 'ACCEPTED', 'AT_MERCHANT', 'ON_THE_WAY', 'DELIVERED', 'CANCELLED', 'WAIT_STARTED', 'INCIDENT', 'STATE_UPDATED']
+        && request.resource.data.status in ['ACCEPTED', 'AT_MERCHANT', 'ON_THE_WAY', 'DELIVERED', 'CANCELLED']
+        && (request.resource.data.waitStartedAt == null || (request.resource.data.waitStartedAt is int && request.resource.data.waitStartedAt > 0))
+        && getAfter(/databases/$(database)/documents/riders/$(uid)/deliveryRecords/$(orderId)).data.revision >= request.resource.data.revision
+        && request.resource.data.createdAt == request.time;
+      allow update, delete: if false;
+    }
+
     match /{document=**} { allow read, write: if false; }
   }
 }

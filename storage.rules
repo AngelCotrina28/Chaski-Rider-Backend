@@ -10,13 +10,27 @@ service firebase.storage {
     match /riders/{uid}/documents/{type}/{file} {
       allow read: if owner(uid) || reviewer();
       // Immutable uploads: replacements use new UUIDs; nobody can swap an approved document.
-      allow create: if owner(uid) && editable(uid)
+      allow create: if resource == null && owner(uid) && editable(uid)
         && type in ['dniFront', 'dniBack', 'bankStatement', 'driverLicense', 'soat']
         && file.matches('[a-f0-9-]{36}')
         && request.resource.size > 0 && request.resource.size <= 10 * 1024 * 1024
         && request.resource.contentType in ['application/pdf', 'image/jpeg', 'image/png'];
       allow update, delete: if false;
     }
-    match /{path=**} { allow read, write: if false; }
+    match /riders/{uid}/profilePhoto/{file} {
+      function canAddPhoto() {
+        let profile = firestore.get(/databases/(default)/documents/riders/$(uid));
+        return profile.data.status == 'APPROVED' && profile.data.isEnabled == true
+          && profile.data.get('profilePhotoPath', '') == '';
+      }
+      allow read: if owner(uid) || reviewer();
+      allow create: if resource == null && owner(uid) && canAddPhoto() && file.matches('[a-f0-9-]{36}')
+        && request.resource.size > 0 && request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType == 'image/jpeg';
+      allow update, delete: if false;
+    }
+    match /riders/{uid}/orders/{orderId}/{file} { allow read: if owner(uid); allow create: if resource == null && owner(uid) && file.matches('evidence_[0-9]+[.]jpg') && request.resource.size > 0 && request.resource.size <= 5 * 1024 * 1024 && request.resource.contentType == 'image/jpeg' && firestore.exists(/databases/(default)/documents/riders/$(uid)/deliveryRecords/$(orderId)); allow update, delete: if false; } match /{path=**} { allow read, write: if false; }
   }
 }
+
+

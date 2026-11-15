@@ -1,0 +1,6 @@
+{
+  "starts_at": "2026-11-11T18:00:00-05:00",
+  "zones": ["PUEBLO_LIBRE", "SAN_MIGUEL", "MIRAFLORES"],
+  "hours": 4,
+  "limit": 3
+}

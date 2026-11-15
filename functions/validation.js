@@ -24,9 +24,8 @@ function vehicle(value) {
 function bank(input = {}) {
   const bankName = text(input.bankName), holderName = text(input.holderName);
   const accountNumber = text(input.accountNumber, 40), cci = text(input.cci, 20);
-  if (!bankName || !holderName) throw Error("Completa el banco y el titular");
-  if (!accountNumber && !cci) throw Error("Ingresa una cuenta o CCI");
-  if (cci && !/^[0-9]{20}$/.test(cci)) throw Error("El CCI debe tener 20 dígitos");
+  if (!["BCP", "INTERBANK", "BBVA"].includes(bankName) || !holderName) throw Error("Completa el banco y el titular");
+  if (!/^[0-9]{20}$/.test(cci)) throw Error("El CCI debe tener 20 dígitos");
   return { bankName, holderName, accountNumber, cci };
 }
 function requiredDocuments(type) {

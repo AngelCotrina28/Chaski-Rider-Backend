@@ -1,0 +1,75 @@
+{
+  "demand": {
+    "status": "PREDICTION",
+    "data_source": "SYNTHETIC",
+    "model_version": "synthetic-v1",
+    "production_ready": false,
+    "availability_changed": false,
+    "recommendations": [
+      {
+        "zone": "MIRAFLORES",
+        "starts_at": "2026-10-28T20:00:00-05:00",
+        "ends_at": "2026-10-28T21:00:00-05:00",
+        "predicted_orders": 9.1,
+        "historical_periods": 12
+      },
+      {
+        "zone": "SAN_MIGUEL",
+        "starts_at": "2026-10-28T20:00:00-05:00",
+        "ends_at": "2026-10-28T21:00:00-05:00",
+        "predicted_orders": 8.8,
+        "historical_periods": 12
+      },
+      {
+        "zone": "PUEBLO_LIBRE",
+        "starts_at": "2026-10-28T20:00:00-05:00",
+        "ends_at": "2026-10-28T21:00:00-05:00",
+        "predicted_orders": 7.5,
+        "historical_periods": 12
+      }
+    ],
+    "notice": "Predicción de demostración con datos sintéticos. No garantiza pedidos ni cambia tu disponibilidad."
+  },
+  "pay": {
+    "status": "PROTOTYPE_ESTIMATE",
+    "currency": "PEN",
+    "tariff_version": "client-approved-2026-10-28-v1",
+    "distance_meters": 5500,
+    "route_source": "SIMULATED",
+    "distance_pay_cents": 550,
+    "bonus_cents": 0,
+    "chaski_pay_cents": 550,
+    "customer_tip_cents": 250,
+    "total_cents": 800,
+    "duration_prediction": {
+      "model_used": true,
+      "estimated_minutes": 30.1,
+      "source": "SYNTHETIC_MODEL",
+      "model_version": "synthetic-v1",
+      "production_ready": false,
+      "notice": "Tiempo total sintético, no garantía de llegada ni base de un pago adicional."
+    },
+    "ai_affects_pay": false,
+    "order_changed": false,
+    "notice": "S/1 por km en ambos trayectos. Propina íntegra. Sin bonos ni cobro por tiempo aprobados. No registra una oferta aceptada ni realiza pagos.",
+    "pending_policy_factors": [
+      "Demanda y repartidores disponibles",
+      "Lluvia",
+      "Turno",
+      "Calificación y cantidad de valoraciones"
+    ]
+  },
+  "assistant": {
+    "mode": "KNOWLEDGE_FALLBACK",
+    "model_used": false,
+    "article_id": "customer_unreachable",
+    "title": "El cliente no responde",
+    "answer": "Revisa la dirección y el punto del pedido. Si el cliente no responde o hay un problema de dirección, registra la incidencia y abre un ticket. Si ya recogiste el producto, mantén el pedido activo hasta resolverlo con soporte.",
+    "source": "SupportTopic.CUSTOMER_UNREACHABLE y ADDRESS_PROBLEM",
+    "context_note": "El contexto recibido indica que el producto ya fue recogido: no corresponde cancelación directa.",
+    "support_available": true,
+    "suggested_destination": "HELP_AND_SUPPORT",
+    "actions_executed": [],
+    "notice": "Prototipo local. El contexto lo proporciona el solicitante; aún no está verificado contra Firebase."
+  }
+}
