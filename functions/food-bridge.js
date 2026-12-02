@@ -1,4 +1,4 @@
-const {pickupDemand} = require("./food-demand");
+const {collectPickupDemand} = require("./food-demand");
 const {onRequest} = require("firebase-functions/v2/https");
 
 const origin = "https://riderapi-u65lcqarqa-tl.a.run.app";
@@ -23,22 +23,34 @@ exports.foodBridge = onRequest({region: "us-central1", serviceAccount, invoker: 
     const limit = String(req.query.limit ?? (demand ? "50" : "20"));
     if (!/^([1-9]|[1-4][0-9]|50)$/.test(limit)) return res.sendStatus(400);
     url.searchParams.set("limit", limit);
+    const cursor = req.query.cursor;
+    if (cursor !== undefined) {
+      if (demand || typeof cursor !== "string" || !cursor.length) return res.sendStatus(400);
+      url.searchParams.set("cursor", cursor);
+    }
   }
   try {
     const identity = await fetch(tokenUrl, {headers: {"Metadata-Flavor": "Google"}, signal: AbortSignal.timeout(5000)});
     if (!identity.ok) return res.sendStatus(503);
-    const upstream = await fetch(url, {
+    const options = {
       method: req.method, redirect: "error", signal: AbortSignal.timeout(15000),
       headers: {Authorization: "Bearer " + await identity.text(), "Content-Type": "application/json"},
       body: req.method === "GET" ? undefined : JSON.stringify(req.body)
-    });
+    };
+    const upstream = await fetch(url, options);
     if (!upstream.headers.get("content-type")?.includes("application/json")) return res.sendStatus(upstream.ok ? 502 : upstream.status);
     if (demand) {
       if (!upstream.ok) return res.sendStatus(upstream.status);
       try {
-        return res.json(pickupDemand(await upstream.json()));
-      } catch {
-        return res.sendStatus(502);
+        const result = await collectPickupDemand(await upstream.json(), async cursor => {
+          url.searchParams.set("cursor", cursor);
+          const response = await fetch(url, options);
+          if (!response.ok) throw Object.assign(new Error("Food page unavailable"), {httpStatus: response.status});
+          return response.json();
+        });
+        return res.json(result);
+      } catch (error) {
+        return res.sendStatus(error.httpStatus ?? (options.signal.aborted ? 503 : 502));
       }
     }
     return res.status(upstream.status).json(await upstream.json());

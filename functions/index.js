@@ -187,3 +187,4 @@ exports.deliveryPin = require('./delivery-pin').deliveryPin;
 exports.customerAbsence = require('./customer-absence').customerAbsence;
 exports.riderAssistant = require('./support-assistant').riderAssistant;
 exports.foodBridge = require('./food-bridge').foodBridge;
+exports.riderDispatch = require('./rider-dispatch').riderDispatch;
