@@ -17,11 +17,18 @@ function meters(a,b) {
 function eligible(r) {
   return r?.status === "APPROVED" && r.isAvailable === true && r.isEnabled !== false && !!r.profilePhotoPath;
 }
-async function food(path, body) {
+async function food(path, body, method = body ? "POST" : "GET") {
   const token = await fetch("http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity?audience="+encodeURIComponent(bridge),{headers:{"Metadata-Flavor":"Google"},signal:AbortSignal.timeout(4000)});
   if (!token.ok) throw fail(503);
-  const res = await fetch(bridge+"/integration/v1/"+path,{method:body?"POST":"GET",headers:{Authorization:"Bearer "+await token.text(),"Content-Type":"application/json"},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(15000)});
-  if (!res.ok) throw fail(res.status);
+  const res = await fetch(bridge+"/integration/v1/"+path,{method,headers:{Authorization:"Bearer "+await token.text(),"Content-Type":"application/json"},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(15000)});
+  if (!res.ok) {
+    const payload = await res.json().catch(() => null);
+    const err = fail(res.status);
+    const upstream = payload?.error;
+    if (typeof upstream?.code === "string" && /^[A-Z_]{2,64}$/.test(upstream.code))
+      err.foodError = {code:upstream.code, retryable:upstream.retryable === true};
+    throw err;
+  }
   return res.json();
 }
 async function availableOrders() {
@@ -35,7 +42,7 @@ async function availableOrders() {
     if (cursor && seen.has(cursor)) throw fail(502);
     seen.add(cursor);
   } while(cursor);
-  return orders;
+  return [...new Map(orders.map(order => [order.orderId, order])).values()];
 }
 async function reserve(db, o) {
   const order = db.collection("foodDispatchReservations").doc(o.orderId);
@@ -141,7 +148,8 @@ async function pickup(db, uid, location, send = food) {
   let event = s.pickupEvent;
   if (!event) {
     if (!valid(location) || meters(location, p.snapshot.merchant) > 100) throw fail(412);
-    const info = pickupInfo(await send("orders/"+p.orderId), uid, p.orderId, s.event.assignment);
+    const detail = await send("orders/"+p.orderId);
+    const info = pickupInfo(detail, uid, p.orderId, s.event.assignment);
     if (!info.pickupVerified) throw fail(409);
     event = await db.runTransaction(async tx => {
       const saved = (await tx.get(ref)).data();
@@ -151,7 +159,7 @@ async function pickup(db, uid, location, send = food) {
         eventId: randomUUID(), eventSequence: s.arrivalAck.lastEventSequence + 1,
         occurredAt: new Date().toISOString(), eventType: "PICKED_UP", status: "ON_THE_WAY",
         reason: null, rider: null, deliveryOutcome: null};
-      tx.update(ref, {pickupEvent: next});
+      tx.update(ref, {pickupEvent: next, recipientName:detail.order?.customer?.displayName ?? null});
       return next;
     });
   }
@@ -176,6 +184,65 @@ async function reportNotReady(db, uid, location) {
     tx.update(ref, {waitStartedAt: Date.now()});
   });
 }
+async function activeAssignment(db, uid, orderId, tx) {
+  if (typeof orderId !== "string" || !/^[a-f0-9]{64}$/.test(orderId)) throw fail(400);
+  const driver = db.collection("foodDispatchRiders").doc(uid);
+  const ref = db.collection("foodDispatchReservations").doc(orderId);
+  const read = ref => tx ? tx.get(ref) : ref.get();
+  const [driverDoc, reservation] = await Promise.all([read(driver), read(ref)]);
+  const p = driverDoc.data(), s = reservation.data();
+  if (!p?.active || p.orderId !== orderId || s?.owner !== uid || s.offerId !== p.offerId ||
+      !s.event?.assignment || s.deliveredAt) throw fail(409);
+  return {p, s, ref};
+}
+
+async function arriveCustomer(db, uid, body, send = food) {
+  const orderId = body.offerId;
+  const pending = await db.runTransaction(async tx => {
+    const {p, s, ref} = await activeAssignment(db, uid, orderId, tx);
+    if (!s.pickupAck) throw fail(409);
+    if (s.customerArrivalAck) return null;
+    if (s.customerArrivalEvent) return {ref, event:s.customerArrivalEvent};
+    if (!valid(body) || meters(body, p.snapshot.offer.quote.stops[0].point) > 100) throw fail(412);
+    const event = {schemaVersion:1, orderId, assignment:s.event.assignment,
+      occurredAt:new Date().toISOString(), reason:null, rider:null, eventId:randomUUID(),
+      eventType:"ARRIVED_AT_CUSTOMER", status:"AT_CUSTOMER",
+      eventSequence:s.pickupAck.lastEventSequence+1, deliveryOutcome:null};
+    tx.update(ref, {customerArrivalEvent:event});
+    return {ref, event};
+  });
+  if (!pending) return;
+  const {ref, event} = pending;
+  const ack = await send("rider-events", event);
+  if (!ack.applied || ack.orderId !== orderId || ack.eventId !== event.eventId ||
+      ack.lastEventSequence !== event.eventSequence) throw fail(502);
+  await ref.update({customerArrivalAck:ack});
+}
+
+async function track(db, uid, body, send = food) {
+  if (!valid(body) || !Number.isSafeInteger(body.recordedAt) || body.recordedAt <= 0 ||
+      body.recordedAt > Date.now()+60000 || !Number.isFinite(body.accuracyMeters) ||
+      body.accuracyMeters < 0 || body.accuracyMeters > 500) throw fail(422);
+  const sample = await db.runTransaction(async tx => {
+    const {s, ref} = await activeAssignment(db, uid, body.offerId, tx);
+    if (!s.pickupAck || s.deliveryEvent) throw fail(409);
+    const previous = s.trackingSample;
+    const recordedAt = new Date(body.recordedAt).toISOString();
+    if (previous && recordedAt < previous.recordedAt) return null;
+    if (previous && recordedAt === previous.recordedAt) return previous;
+    const assignment = s.event.assignment;
+    const sample = {assignmentId:assignment.id, assignmentVersion:assignment.version, riderId:uid,
+      sequence:(previous?.sequence ?? 0)+1, recordedAt, ...point(body), accuracyMeters:body.accuracyMeters};
+    tx.update(ref, {trackingSample:sample});
+    return sample;
+  });
+  if (!sample) return {received:false};
+  const ack = await send("orders/"+body.offerId+"/tracking", sample, "PUT");
+  if (ack.orderId !== body.offerId || ack.assignmentVersion !== sample.assignmentVersion ||
+      typeof ack.received !== "boolean") throw fail(502);
+  return ack;
+}
+
 async function deliver(db,uid,body,send=food) {
   const rider=db.collection("foodDispatchRiders").doc(uid);
   const orderId=body.offerId;
@@ -206,8 +273,8 @@ async function deliver(db,uid,body,send=food) {
     if(!valid(body) || meters(body,p.snapshot.offer.quote.stops[0].point)>100) throw fail(412);
     const common={schemaVersion:1,orderId,assignment:s.event.assignment,
       occurredAt:new Date().toISOString(),reason:null,rider:null};
-    const arrival={...common,eventId:randomUUID(),eventType:"ARRIVED_AT_CUSTOMER",status:"AT_CUSTOMER",
-      eventSequence:s.pickupAck.lastEventSequence+1,deliveryOutcome:null};
+    const arrival=s.customerArrivalEvent;
+    if (!s.customerArrivalAck || !arrival) throw fail(409);
     const delivery={...common,eventId:randomUUID(),eventType:"COMPLETED_SUCCESSFULLY",status:"COMPLETED",
       eventSequence:arrival.eventSequence+1,deliveryOutcome:"SUCCESS",collection:{method:c.method,amountMinor:c.amountMinor,currency:"PEN"}};
     tx.update(ref,{customerArrivalEvent:arrival,deliveryEvent:delivery});
@@ -268,14 +335,22 @@ async function snapshot(db,uid) {
   const info = s.arrivedAt && !s.pickedUpAt
     ? pickupInfo(await food("orders/"+p.orderId), uid, p.orderId, s.event.assignment) : {};
   let expectedCollectionMinor=null;
+  let recipientName = s.recipientName ?? null;
   if(s.pickedUpAt) {
-    const payment=s.payment || (await food("orders/"+p.orderId)).order?.payment;
+    let payment = s.payment;
+    if (!payment || s.recipientName === undefined) {
+      const detail = (await food("orders/"+p.orderId)).order;
+      if (detail?.orderId !== p.orderId || detail.dispatch?.assignment?.id !== s.event.assignment.id ||
+          detail.dispatch?.assignment?.version !== s.event.assignment.version) throw fail(409);
+      payment = detail.payment;
+      recipientName = detail.customer?.displayName ?? null;
+      await order.update({recipientName, payment:payment ?? null});
+    }
     if(payment?.method==="CASH_ON_DELIVERY" && payment.status==="PENDING") {
       expectedCollectionMinor=payment.amountToCollectMinor;
-      if(!s.payment) await order.update({payment});
     }
   }
-  return {...empty, expectedCollectionMinor, ...info, merchant:p.snapshot.merchant,batch:p.snapshot.offer.quote,
+  return {...empty, recipientName:s.pickedUpAt ? recipientName : null, customerArrived:!!s.customerArrivalAck, expectedCollectionMinor, ...info, merchant:p.snapshot.merchant,batch:p.snapshot.offer.quote,
     arrivedAt:s.arrivedAt??null, waitStartedAt:s.waitStartedAt??null, isNotReadyReported:!!s.waitStartedAt, pickedUp:!!s.pickedUpAt, pickedUpAt:s.pickedUpAt??null};
 }
 exports.riderDispatch=onRequest({region:"us-central1",maxInstances:5,invoker:"public"},async(req,res)=>{
@@ -299,11 +374,29 @@ exports.riderDispatch=onRequest({region:"us-central1",maxInstances:5,invoker:"pu
     } else if(["accept","reject"].includes(body.action)) await decision(db,uid,body.action,body.offerId);
     else if(body.action==="arrive_merchant") await arriveAtMerchant(db,uid,body);
     else if(body.action==="report_not_ready") await reportNotReady(db,uid,body);
+    else if (body.action === "chat_read" || body.action === "chat_send") {
+      const {s} = await activeAssignment(db, uid, body.offerId);
+      const identity = {assignmentId:s.event.assignment.id, assignmentVersion:s.event.assignment.version, riderId:uid};
+      const path = "orders/"+body.offerId+"/chat";
+      if (body.action === "chat_read") {
+        const after = body.afterSequence ?? 0;
+        if (!Number.isSafeInteger(after) || after < 0) throw fail(400);
+        return res.json(await food(path+"?"+new URLSearchParams({...identity, afterSequence:after, limit:50})));
+      }
+      if (typeof body.text !== "string" || !body.text.trim() || body.text.length > 500 ||
+          typeof body.clientMessageId !== "string" || !/^[0-9a-f-]{36}$/i.test(body.clientMessageId)) throw fail(422);
+      return res.json(await food(path+"/messages", {...identity, schemaVersion:1, text:body.text, clientMessageId:body.clientMessageId}));
+    }
+    else if(body.action==="tracking") return res.json(await track(db,uid,body));
+    else if(body.action==="arrive_customer") await arriveCustomer(db,uid,body);
     else if(body.action==="deliver") await deliver(db,uid,body);
     else if(body.action==="pickup") await pickup(db,uid,body);
     else if(body.action!=="state") throw fail(501);
     res.json(await snapshot(db,uid));
-  } catch(error){res.sendStatus(error.status||503);}
+  } catch(error){
+    if (error.foodError) return res.status(error.status).json({error:error.foodError});
+    res.sendStatus(error.status||503);
+  }
 });
 exports.reserve=reserve;
 exports.decision=decision;
@@ -315,3 +408,6 @@ exports.pickupInfo=pickupInfo;
 
 exports.deliver=deliver;
 exports.reportNotReady=reportNotReady;
+
+exports.arriveCustomer=arriveCustomer;
+exports.track=track;

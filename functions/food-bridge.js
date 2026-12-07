@@ -7,6 +7,8 @@ const tokenUrl = new URL("http://metadata.google.internal/computeMetadata/v1/ins
 tokenUrl.searchParams.set("audience", origin);
 
 function allowed(method, path) {
+  if (method === "GET" && /^\/integration\/v1\/orders\/[a-f0-9]{64}\/chat$/.test(path)) return true;
+  if (method === "POST" && /^\/integration\/v1\/orders\/[a-f0-9]{64}\/chat\/messages$/.test(path)) return true;
   if (method === "GET") return path === "/integration/v1/_probe_" || path === "/integration/v1/orders" || /^\/integration\/v1\/orders\/[a-f0-9]{64}$/.test(path);
   if (method === "POST") return path === "/integration/v1/rider-events";
   return method === "PUT" && /^\/integration\/v1\/orders\/[a-f0-9]{64}\/tracking$/.test(path);
@@ -27,6 +29,13 @@ exports.foodBridge = onRequest({region: "us-central1", serviceAccount, invoker: 
     if (cursor !== undefined) {
       if (demand || typeof cursor !== "string" || !cursor.length) return res.sendStatus(400);
       url.searchParams.set("cursor", cursor);
+    }
+  }
+  if (path.endsWith("/chat")) {
+    const keys = ["assignmentId","assignmentVersion","riderId","afterSequence","limit"];
+    for (const [key, value] of Object.entries(req.query)) {
+      if (!keys.includes(key) || typeof value !== "string") return res.sendStatus(400);
+      url.searchParams.set(key, value);
     }
   }
   try {
