@@ -353,6 +353,24 @@ async function snapshot(db,uid) {
   return {...empty, recipientName:s.pickedUpAt ? recipientName : null, customerArrived:!!s.customerArrivalAck, expectedCollectionMinor, ...info, merchant:p.snapshot.merchant,batch:p.snapshot.offer.quote,
     arrivedAt:s.arrivedAt??null, waitStartedAt:s.waitStartedAt??null, isNotReadyReported:!!s.waitStartedAt, pickedUp:!!s.pickedUpAt, pickedUpAt:s.pickedUpAt??null};
 }
+async function recordConnection(db, profileRef, profile, now = Date.now()) {
+  if (!profile.isAvailable || now - (profile.verifiedConnectionLastSeenAt ?? 0) < 60000) return;
+  await db.runTransaction(async tx => {
+    const rider = (await tx.get(profileRef)).data();
+    if (!rider?.isAvailable || rider.status !== "APPROVED" || rider.isEnabled === false) return;
+    const lastSeenAt = rider.verifiedConnectionLastSeenAt ?? 0;
+    if (now - lastSeenAt < 60000) return;
+    let startedAt = rider.verifiedConnectionStartedAt;
+    if (!startedAt || now - lastSeenAt > 120000) {
+      if (startedAt && lastSeenAt > startedAt) {
+        tx.set(profileRef.collection("connectionSessions").doc(String(startedAt)),
+          {startedAt, endedAt: lastSeenAt, verified: true});
+      }
+      startedAt = now;
+    }
+    tx.update(profileRef, {verifiedConnectionStartedAt: startedAt, verifiedConnectionLastSeenAt: now});
+  });
+}
 exports.riderDispatch=onRequest({region:"us-central1",maxInstances:5,invoker:"public"},async(req,res)=>{
   res.set("Cache-Control","no-store");
   try {
@@ -361,8 +379,14 @@ exports.riderDispatch=onRequest({region:"us-central1",maxInstances:5,invoker:"pu
     if (!bearer) throw fail(401);
     const user=await getAuth().verifyIdToken(bearer[1]).catch(()=>{throw fail(401)});
     const db=getFirestore(),uid=user.uid,body=req.body??{};
-    const profile=(await db.collection("riders").doc(uid).get()).data();
+    const profileRef=db.collection("riders").doc(uid);
+    const profile=(await profileRef.get()).data();
     if(profile?.status!=="APPROVED" || profile.isEnabled===false) throw fail(403);
+    if (["state", "offer", "tracking"].includes(body.action)) {
+      await recordConnection(db, profileRef, profile).catch(error => {
+        console.warn("Could not record rider connection", error.code);
+      });
+    }
     if(body.action==="reset") {
       const ref=db.collection("foodDispatchRiders").doc(uid);
       await db.runTransaction(async tx=>{const p=(await tx.get(ref)).data(); if(p?.active || !p?.deliveredAt) throw fail(409); tx.update(ref,{snapshot:null,deliveredAt:null,until:0});});
@@ -411,3 +435,4 @@ exports.reportNotReady=reportNotReady;
 
 exports.arriveCustomer=arriveCustomer;
 exports.track=track;
+exports.recordConnection=recordConnection;

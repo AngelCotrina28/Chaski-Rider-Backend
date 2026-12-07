@@ -87,15 +87,17 @@ exports.riderRegistration = onCall({ region: "us-central1", maxInstances: 10, in
         throw new HttpsError("failed-precondition", "Añade tu foto de perfil para conectarte.");
       const available = input.isAvailable === true;
       const now = Date.now();
-      const started = rider.connectionStartedAt || null;
-      let connectionStartedAt = started;
-      if (available && !started) connectionStartedAt = now;
-      if (!available && started) {
-        tx.set(ref.collection("connectionSessions").doc(String(started)), { startedAt: started, endedAt: now });
-        connectionStartedAt = null;
+      const startedAt = rider.verifiedConnectionStartedAt;
+      const lastSeenAt = rider.verifiedConnectionLastSeenAt;
+      if (!available && startedAt && lastSeenAt > startedAt) {
+        tx.set(ref.collection("connectionSessions").doc(String(startedAt)),
+          {startedAt, endedAt: now - lastSeenAt <= 120000 ? now : lastSeenAt, verified: true});
       }
-      tx.set(ref, { ...rider, isAvailable: available, connectionStartedAt,
-        connectionTrackingSince: rider.connectionTrackingSince || now, updatedAt: FieldValue.serverTimestamp() });
+      tx.update(ref, {isAvailable: available,
+        connectionStartedAt: available ? rider.connectionStartedAt || now : null,
+        verifiedConnectionStartedAt: available ? startedAt ?? null : null,
+        verifiedConnectionLastSeenAt: available ? lastSeenAt ?? null : null,
+        connectionTrackingSince: rider.connectionTrackingSince || now, updatedAt: FieldValue.serverTimestamp()});
       return;
     }
     checkedReview(() => review.assertEditable(rider));

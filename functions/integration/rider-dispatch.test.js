@@ -31,3 +31,23 @@ test("oferta exclusiva al más cercano disponible, rechazo y aceptación idempot
     assert.deepEqual((await lock.get()).get("event"),original);
   } finally {await deleteApp(app);}
 });
+
+test("una pausa de varios dias no se suma al tiempo conectado", async () => {
+  const app = initializeApp({projectId:"demo-chaski-cod"}, "connection-test");
+  try {
+    const db = getFirestore(app);
+    const ref = db.doc("riders/connection-test");
+    const {recordConnection} = require("../rider-dispatch");
+    const start = 1000000;
+    await ref.set({isAvailable:true, status:"APPROVED", connectionStartedAt:1});
+    for (const time of [start, start+60000, start+4*86400000]) {
+      await recordConnection(db, ref, (await ref.get()).data(), time);
+    }
+    const entries = await ref.collection("connectionSessions").get();
+    assert.deepEqual(entries.docs.map(doc => doc.data()),
+      [{startedAt:start, endedAt:start+60000, verified:true}]);
+    assert.equal((await ref.get()).get("verifiedConnectionStartedAt"), start+4*86400000);
+  } finally {
+    await deleteApp(app);
+  }
+});
